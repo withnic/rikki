@@ -1,0 +1,12 @@
+# AGENTS.md — {{.ProjectName}}
+
+各機能を `internal/features/<name>/` の 1 パッケージに置き、処理を上から下へ追える直列の 3 層にする。
+
+- `handler.go` は HTTP 入出力を担当する。RoutePattern と Handle を定義し、pkg/rikki の JSONHandler から UseCase を呼ぶ。
+- `core.go` は Input、Output、Repository インターフェースと Execute を定義する。Execute は検証、業務処理、永続化の順序を明示する。HTTP、JSON、DB SDK、OS・ファイル API は使わない。
+- `infra.go` は NewRepository と DB アクセスを実装する。業務判断は Core に置く。
+- `feature_test.go` は Repository のモックを使い、実 DB や時間待ちに依存せず検証する。
+
+機能間の直接 import を避け、依存の組み立てとルート登録は `rikki bind` による `internal/bind_gen.go` に集約する。DB ドライバは `rikki.json` の許可リストに従う。変更後は `go test ./...` を実行する。
+
+設計ルールの追加・検証方法は rules/README.md を参照する。初回に go mod tidy を実行し、変更後は make check で検証する。

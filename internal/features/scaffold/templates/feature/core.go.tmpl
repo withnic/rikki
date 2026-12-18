@@ -1,0 +1,23 @@
+package {{.Name}}
+
+import "context"
+
+type Repository interface {
+	LookupName(ctx context.Context, name string) (string, error)
+}
+
+type Input struct {
+	Name string
+}
+
+type Output struct {
+	Name string
+}
+
+func Execute(ctx context.Context, repo Repository, in Input) (Output, error) {
+	name, err := repo.LookupName(ctx, in.Name)
+	if err != nil {
+		return Output{}, err
+	}
+	return Output{Name: name}, nil
+}

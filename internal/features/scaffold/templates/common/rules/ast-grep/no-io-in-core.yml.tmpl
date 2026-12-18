@@ -1,0 +1,11 @@
+id: no-io-in-core
+language: Go
+files:
+  - "{{.FeaturesDir}}/*/core.go"
+rule:
+  kind: import_spec
+  has:
+    field: path
+    regex: '^["`](net/http|net|encoding/json|os|os/exec|io/fs|path/filepath)["`]$'
+message: "HTTP・JSON・OS への依存は handler.go または infra.go に移してください。"
+severity: error

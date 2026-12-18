@@ -1,0 +1,12 @@
+id: no-db-in-handler-or-core
+language: Go
+files:
+  - "{{.FeaturesDir}}/*/handler.go"
+  - "{{.FeaturesDir}}/*/core.go"
+rule:
+  kind: import_spec
+  has:
+    field: path
+    regex: '^["`](database/sql["`]|({{quoteRegexp .Driver}}|{{quoteRegexp .Module}}/internal/db)(/|["`]))'
+message: "DB アクセスは infra.go に移してください。"
+severity: error

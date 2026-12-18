@@ -1,0 +1,25 @@
+package rikki
+
+import (
+	"context"
+
+	"go.mongodb.org/mongo-driver/v2/mongo"
+)
+
+// RunInTx may rerun fn on transaction conflicts.
+func RunInTx(ctx context.Context, client *mongo.Client, fn func(context.Context) error) error {
+	session, err := client.StartSession()
+	if err != nil {
+		return err
+	}
+	defer session.EndSession(context.WithoutCancel(ctx))
+	_, err = session.WithTransaction(ctx, func(ctx context.Context) (any, error) {
+		return nil, fn(ctx)
+	})
+	return err
+}
+
+func SessionFromContext(ctx context.Context) (*mongo.Session, bool) {
+	session := mongo.SessionFromContext(ctx)
+	return session, session != nil
+}

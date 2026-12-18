@@ -1,0 +1,40 @@
+package {{.Name}}
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+type mockRepository struct{}
+
+func (mockRepository) LookupName(_ context.Context, name string) (string, error) {
+	return strings.ToUpper(name), nil
+}
+
+func TestExecute(t *testing.T) {
+	out, err := Execute(context.Background(), mockRepository{}, Input{Name: "demo"})
+	if err != nil || out.Name != "DEMO" {
+		t.Fatalf("Execute returned %+v, %v", out, err)
+	}
+}
+
+func TestHandle(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc(RoutePattern, Handle(func(ctx context.Context, in Input) (Output, error) {
+		return Execute(ctx, mockRepository{}, in)
+	}))
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/{{.Name}}", strings.NewReader(`{"name":"demo"}`))
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body)
+	}
+	var response Response
+	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil || response.Name != "DEMO" {
+		t.Fatalf("response = %+v, error = %v", response, err)
+	}
+}

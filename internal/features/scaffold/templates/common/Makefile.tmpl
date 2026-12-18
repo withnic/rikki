@@ -1,0 +1,14 @@
+.PHONY: check check-layers check-ast check-types test
+
+check: check-ast test
+
+check-layers: check-ast check-types
+
+check-ast:
+	ast-grep scan --no-ignore parent --config sgconfig.yml .
+
+check-types:
+	go test -count=1 ./rules/architecture
+
+test:
+	go test -count=1 ./...

@@ -1,0 +1,115 @@
+package architecture
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"testing"
+)
+
+// Reference describes a use of a symbol declared in the same feature.
+type Reference struct {
+	From, To        string
+	Name            string
+	Use, Definition token.Position
+	Object          types.Object
+}
+
+var references = sync.OnceValues(loadReferences)
+
+func ForEachReference(t *testing.T, visit func(Reference)) {
+	t.Helper()
+	refs, err := references()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range refs {
+		visit(ref)
+	}
+}
+
+type listedPackage struct {
+	ImportPath, Dir, Export string
+	GoFiles, CgoFiles       []string
+	DepOnly                 bool
+}
+
+func loadReferences() ([]Reference, error) {
+	layers, err := loadLayers()
+	if err != nil {
+		return nil, err
+	}
+	const root = "../../{{.FeaturesDir}}"
+	if _, err := os.Stat(root); os.IsNotExist(err) {
+		return nil, nil
+	}
+	cmd := exec.Command("go", "list", "-deps", "-export", "-json=ImportPath,Dir,Export,GoFiles,CgoFiles,DepOnly", "./{{.FeaturesDir}}/...")
+	cmd.Dir = "../.."
+	cmd.Stderr = os.Stderr
+	output, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	exports := map[string]string{}
+	var features []listedPackage
+	dec := json.NewDecoder(bytes.NewReader(output))
+	for dec.More() {
+		var p listedPackage
+		if err := dec.Decode(&p); err != nil {
+			return nil, err
+		}
+		exports[p.ImportPath] = p.Export
+		if !p.DepOnly {
+			features = append(features, p)
+		}
+	}
+	fset := token.NewFileSet()
+	cfg := types.Config{Importer: importer.ForCompiler(fset, "gc", func(path string) (io.ReadCloser, error) {
+		return os.Open(exports[path])
+	})}
+	var refs []Reference
+	for _, p := range features {
+		var files []*ast.File
+		for _, name := range append(p.GoFiles, p.CgoFiles...) {
+			if layers[name] == "" {
+				return nil, fmt.Errorf("missing layer in layers.yml: %s", name)
+			}
+			file, err := parser.ParseFile(fset, filepath.Join(p.Dir, name), nil, 0)
+			if err != nil {
+				return nil, err
+			}
+			files = append(files, file)
+		}
+		info := types.Info{Uses: map[*ast.Ident]types.Object{}}
+		pkg, err := cfg.Check(p.ImportPath, fset, files, &info)
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				id, ok := n.(*ast.Ident)
+				if !ok {
+					return true
+				}
+				obj := info.Uses[id]
+				if obj == nil || obj.Pkg() != pkg || !obj.Pos().IsValid() {
+					return true
+				}
+				use, def := fset.PositionFor(id.Pos(), false), fset.PositionFor(obj.Pos(), false)
+				refs = append(refs, Reference{layers[filepath.Base(use.Filename)], layers[filepath.Base(def.Filename)], id.Name, use, def, obj})
+				return true
+			})
+		}
+	}
+	return refs, nil
+}

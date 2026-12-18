@@ -1,0 +1,12 @@
+id: no-repo-in-handler
+language: Go
+files:
+  - "**/handler/**/*.go"
+  - "{{.FeaturesDir}}/*/handler.go"
+rule:
+  kind: import_spec
+  has:
+    field: path
+    regex: '["`/]repository["`]$'
+message: "Handler から repository を直接 import せず、Core の UseCase を経由してください。"
+severity: error

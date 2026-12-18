@@ -1,0 +1,98 @@
+package rikki
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+)
+
+type Validator interface {
+	Validate() error
+}
+
+// JSONHandler expects Req to be a struct value so an empty body can be validated as its zero value.
+func JSONHandler[Req any, Res any](fn func(context.Context, Req) (Res, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		defer r.Body.Close()
+		// Read the bounded body before decoding so the limit also covers trailing data.
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			var limitErr *http.MaxBytesError
+			if errors.As(err, &limitErr) {
+				writeError(w, http.StatusRequestEntityTooLarge, CodeInvalidArgument, "request body too large")
+			} else {
+				writeError(w, http.StatusBadRequest, CodeInvalidArgument, "could not read request body")
+			}
+			return
+		}
+
+		var input Req
+		decoder := json.NewDecoder(bytes.NewReader(body))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&input); err != io.EOF {
+			var extra json.RawMessage
+			if err != nil || decoder.Decode(&extra) != io.EOF {
+				writeError(w, http.StatusBadRequest, CodeInvalidArgument, "invalid JSON body")
+				return
+			}
+		}
+
+		validator, ok := any(&input).(Validator)
+		if !ok {
+			validator, ok = any(input).(Validator)
+		}
+		if ok {
+			if err := validator.Validate(); err != nil {
+				var typed *Error
+				if errors.As(err, &typed) {
+					respondError(w, r.Context(), err)
+				} else {
+					writeError(w, http.StatusBadRequest, CodeInvalidArgument, err.Error())
+				}
+				return
+			}
+		}
+
+		output, err := fn(r.Context(), input)
+		if err != nil {
+			respondError(w, r.Context(), err)
+			return
+		}
+		data, err := json.Marshal(output)
+		if err != nil {
+			respondError(w, r.Context(), err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(append(data, '\n'))
+	}
+}
+
+func respondError(w http.ResponseWriter, ctx context.Context, err error) {
+	var typed *Error
+	if errors.As(err, &typed) && typed.HTTPStatus() != http.StatusInternalServerError {
+		writeError(w, typed.HTTPStatus(), typed.Code, typed.Message)
+		return
+	}
+	slog.ErrorContext(ctx, "request failed", "error", err)
+	writeError(w, http.StatusInternalServerError, CodeInternal, "internal server error")
+}
+
+func writeError(w http.ResponseWriter, status int, code Code, message string) {
+	body := struct {
+		Error struct {
+			Code    Code   `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}{}
+	body.Error.Code = code
+	body.Error.Message = message
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(body)
+}

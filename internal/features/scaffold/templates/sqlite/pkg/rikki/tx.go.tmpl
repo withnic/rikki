@@ -1,0 +1,25 @@
+package rikki
+
+import (
+	"context"
+	"database/sql"
+)
+
+type txKey struct{}
+
+func RunInTx(ctx context.Context, db *sql.DB, fn func(context.Context) error) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fn(context.WithValue(ctx, txKey{}, tx)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func TxFromContext(ctx context.Context) (*sql.Tx, bool) {
+	tx, ok := ctx.Value(txKey{}).(*sql.Tx)
+	return tx, ok
+}

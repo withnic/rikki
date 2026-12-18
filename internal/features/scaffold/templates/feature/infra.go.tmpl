@@ -1,0 +1,20 @@
+package {{.Name}}
+
+import (
+	"context"
+
+	"{{.ImportPath}}"
+)
+
+type repository struct {
+	{{.Parameter}} {{.Type}}
+}
+
+func NewRepository({{.Parameter}} {{.Type}}) Repository {
+	return &repository{ {{.Parameter}}: {{.Parameter}} }
+}
+
+func (r *repository) LookupName(_ context.Context, name string) (string, error) {
+	// Replace this placeholder with the feature's database operation.
+	return name, nil
+}

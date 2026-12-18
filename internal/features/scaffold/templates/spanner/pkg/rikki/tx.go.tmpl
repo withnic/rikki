@@ -1,0 +1,40 @@
+package rikki
+
+import (
+	"context"
+	"errors"
+
+	"cloud.google.com/go/spanner"
+)
+
+type txKey struct{}
+
+var errCallbackPanic = errors.New("transaction callback panicked")
+
+// RunInTx may rerun fn on transaction conflicts.
+func RunInTx(ctx context.Context, client *spanner.Client, fn func(context.Context) error) error {
+	panicked := false
+	var panicValue any
+	_, err := client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) (callbackErr error) {
+		completed := false
+		defer func() {
+			if !completed {
+				panicked = true
+				panicValue = recover()
+				callbackErr = errCallbackPanic
+			}
+		}()
+		callbackErr = fn(context.WithValue(ctx, txKey{}, tx))
+		completed = true
+		return callbackErr
+	})
+	if panicked {
+		panic(panicValue)
+	}
+	return err
+}
+
+func TxFromContext(ctx context.Context) (*spanner.ReadWriteTransaction, bool) {
+	tx, ok := ctx.Value(txKey{}).(*spanner.ReadWriteTransaction)
+	return tx, ok
+}

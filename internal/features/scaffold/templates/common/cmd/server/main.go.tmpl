@@ -1,0 +1,108 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"{{.Module}}/internal"
+	"{{.Module}}/internal/db"
+	{{if eq .DBMode "postgres"}}
+	"github.com/jackc/pgx/v5/pgxpool"
+	{{else if eq .DBMode "sqlite"}}
+	"database/sql"
+
+	_ "modernc.org/sqlite"
+	{{end}}
+)
+
+func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := run(ctx); err != nil {
+		slog.ErrorContext(ctx, "server failed", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context) error {
+	{{if eq .DBMode "postgres"}}
+	conn, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	mux := internal.NewMux(db.New(conn))
+	{{else if eq .DBMode "sqlite"}}
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		dsn = "app.db"
+	}
+	conn, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	mux := internal.NewMux(db.New(conn))
+	{{else if eq .DBMode "spanner"}}
+	client, err := db.NewClient(ctx, os.Getenv("SPANNER_DATABASE"))
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	mux := internal.NewMux(client)
+	{{else}}
+	client, err := db.NewClient(os.Getenv("MONGODB_URI"))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := client.Disconnect(closeCtx); err != nil {
+			slog.ErrorContext(closeCtx, "disconnect MongoDB", "error", err)
+		}
+	}()
+	dbName := os.Getenv("MONGODB_DATABASE")
+	if dbName == "" {
+		dbName = "app"
+	}
+	mux := internal.NewMux(client.Database(dbName))
+	{{end}}
+
+	addr := os.Getenv("HTTP_ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	server := &http.Server{
+		Addr: addr,
+		Handler: mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	serverErr := make(chan error, 1)
+	go func() {
+		serverErr <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serverErr:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			return errors.Join(err, server.Close())
+		}
+		return nil
+	}
+}

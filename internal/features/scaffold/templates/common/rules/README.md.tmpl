@@ -1,0 +1,56 @@
+# 設計ルールの追加と検証
+
+アプリのルートで初回に `go mod tidy` を実行する。Make と ast-grep CLI が必要。
+
+| コマンド | 対象 |
+| --- | --- |
+| `make check` | ast-grep と全 Go テスト（型検査、arch_test.go を含む） |
+| `make check-layers` | ast-grep と rules/architecture の Go テスト |
+| `make check-ast` | ast-grep のみ |
+| `make check-types` | rules/architecture の Go テストのみ |
+
+## 依存方向を変える
+
+`architecture/layers.yml` が各機能のファイル名をレイヤーに対応付ける。
+`architecture/*.rule.yml` は依存元ごとに1ファイル。例えば handler.rule.yml は次の内容。
+
+```yaml
+from: handler
+allow: [core]
+```
+
+同じレイヤー内の参照は常に許可する。Core の Repository インターフェース経由の呼び出しは Core 内の参照になる。
+許可先を空にする場合は `allow: []` と書く。未定義のレイヤー、重複、ルールの欠落はエラー。
+固定4ファイルの制約は別途 arch_test.go が検査する。
+
+## 独自の規約を追加する
+
+- 構文・import は `ast-grep/` に1ルール1 YAML を置く。既存のルールを参考に一意の id と severity: error を指定する。
+- 型情報が必要なら `architecture/` に1ルール1ファイルで `*_test.go` を追加する。登録処理は不要。
+
+例として、Handler が Core の Execute を直接参照せず、注入した UseCase を使うことを検査する。
+
+```go
+package architecture
+
+import "testing"
+
+func TestHandlerUsesInjectedUseCase(t *testing.T) {
+    ForEachReference(t, func(ref Reference) {
+        if ref.From == "handler" && ref.To == "core" && ref.Name == "Execute" {
+            t.Errorf("%s: 注入した UseCase を使ってください", ref.Use)
+        }
+    })
+}
+```
+
+ForEachReference は現在のビルド対象の各機能について、同一パッケージ内の識別子の参照を列挙する。
+ref.Object は types.Object、ref.Use と ref.Definition は token.Position。テストファイルと外部パッケージは対象外。
+インターフェースの実行時の呼び出し先は追跡しない。解析結果はテストプロセス内で共有する。
+変更後は正常例と違反例の両方で確認する。Make ターゲットは Go のテスト結果キャッシュを無効化している。
+
+## 外部ツールでの保護
+
+個々のルール、または rules/ 全体を外部ツールで読み取り専用にできる。
+検査の起動方法も固定する場合は Makefile、sgconfig.yml、arch_test.go、CI 設定も保護対象に含める。
+保護されたルールの変更が必要なら、対象ファイル・理由・差分・検証例を人間に提案する。

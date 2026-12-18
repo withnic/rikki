@@ -1,0 +1,39 @@
+package {{.Name}}
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+
+	"{{.Module}}/pkg/rikki"
+)
+
+const RoutePattern = "POST /api/v1/{{.Name}}"
+
+type UseCase func(ctx context.Context, in Input) (Output, error)
+
+type Request struct {
+	Name string `json:"name"`
+}
+
+func (r Request) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("name is required")
+	}
+	return nil
+}
+
+type Response struct {
+	Name string `json:"name"`
+}
+
+func Handle(uc UseCase) http.HandlerFunc {
+	return rikki.JSONHandler(func(ctx context.Context, req Request) (Response, error) {
+		out, err := uc(ctx, Input{Name: req.Name})
+		if err != nil {
+			return Response{}, err
+		}
+		return Response{Name: out.Name}, nil
+	})
+}
