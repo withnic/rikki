@@ -1,0 +1,27 @@
+version: 2
+project_name: rikki
+builds:
+  - id: rikki
+    main: ./cmd/rikki
+    binary: rikki
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    ldflags:
+      - >-
+        -s -w
+        -X github.com/withnic/rikki/internal/shared/buildinfo.Version={{ .Version }}
+        -X github.com/withnic/rikki/internal/shared/buildinfo.Commit={{ .ShortCommit }}
+        -X github.com/withnic/rikki/internal/shared/buildinfo.Date={{ .Date }}
+archives:
+  - name_template: "rikki_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+release:
+  draft: true
+  prerelease: auto

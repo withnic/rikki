@@ -20,3 +20,6 @@ BLOCKED_REPORT.md
 *.test
 *.out
 coverage.out
+
+# GoReleaser output
+/dist/

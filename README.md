@@ -42,6 +42,20 @@ rikki --help
 
 ---
 
+## バイナリ配布とアップデート
+
+[GitHub Releases](https://github.com/withnic/rikki/releases) で安定版が公開されたら、OS と CPU に合うファイルをダウンロードできます。Linux と macOS（`darwin`）は `.tar.gz`、Windows は `.zip` で、各 OS の `amd64` と `arm64` に対応します。展開した `rikki`（Windows は `rikki.exe`）を `PATH` の通ったディレクトリに置いてください。
+
+```bash
+rikki version         # 現在のバージョンとビルド情報を表示
+rikki update --check  # 更新の有無だけ確認
+rikki update          # 新しい安定版があれば更新
+```
+
+`rikki update` は GitHub Releases の `checksums.txt` と照合して SHA-256 を検証し、実行中のバイナリを置き換えます。初回の安定版公開までは、上記の `go install` を再実行して更新してください。
+
+---
+
 ## クイックスタート
 
 ```bash
@@ -85,6 +99,11 @@ go test -run TestArchitecture .
 | `check` | `rikki check` | `ARCH001`〜`ARCH005` の規約違反を検査して報告 |
 | `list` | `rikki list` | Feature 名昇順で `RoutePattern` と `Input` / `Output` 構造体フィールドを一覧出力 |
 | `doctor` | `rikki doctor` | Go バージョン（1.23+）・DB モード別必須ツール・OS/Arch を診断 |
+| `version` | `rikki version` | バージョン、コミット、ビルド日時、Go バージョン、OS/Arch を表示 |
+| `help` | `rikki help [command]` | CLI 全体または指定したコマンドのヘルプを表示 |
+| `update` | `rikki update [--check]` | 最新の安定版に更新。`--check` は更新の有無だけを確認 |
+
+グローバルフラグ `-h` / `--help` でヘルプを、`-v` / `--version` でバージョン情報を表示できます。例として、`rikki help update` で更新方法を確認できます。
 
 ### 終了コード
 

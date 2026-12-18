@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.repository == 'withnic/rikki' && !github.event.deleted
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - run: go vet ./...
+      - run: go test ./...
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Build and upload draft assets
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify assets before immutable publication
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          cd dist
+          sha256sum --check checksums.txt
+          version=${GITHUB_REF_NAME#v}
+          for arch in amd64 arm64; do
+            test -s "rikki_${version}_linux_${arch}.tar.gz"
+            test -s "rikki_${version}_darwin_${arch}.tar.gz"
+            test -s "rikki_${version}_windows_${arch}.zip"
+          done
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" |
+            jq -r --arg tag "$GITHUB_REF_NAME" '
+              .[] | select(.draft and .tag_name == $tag) | .assets[] |
+              (.digest | ltrimstr("sha256:")) + "  " + .name
+            ' | sort > "$RUNNER_TEMP/assets"
+          sha256sum -- *.tar.gz *.zip checksums.txt | sort | diff - "$RUNNER_TEMP/assets"
+          gh release edit "$GITHUB_REF_NAME" --draft=false --verify-tag
