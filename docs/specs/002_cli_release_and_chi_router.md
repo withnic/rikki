@@ -179,7 +179,7 @@
 * `goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0`（GoReleaser 本体: `v2.20.3`）
 
 1. **`.github/workflows/ci.yml`**:
-   * トリガー: `push`（`branches: [main]`）、`pull_request`。
+   * トリガー: 本家リポジトリの全ブランチへの `push`。fork からの PR で本家のランナーを起動しないよう、`pull_request` は使用しない。
    * `permissions: contents: read`。
    * `strategy.matrix.os: [ubuntu-latest, windows-latest]`。
    * 検証ステップ: `gofmt -l .` 差分チェック、`go vet ./...`、`go test ./...`、`go build ./cmd/rikki`。
@@ -232,7 +232,7 @@
 
 オフライン自動テストでは外部 GitHub API への通信や実タグによるリリース公開を行わないため、GitHub リポジトリを public にした後に以下を手動確認する：
 
-1. **CI の確認**: `main` ブランチへ push または PR を作成し、`.github/workflows/ci.yml` が `ubuntu-latest` と `windows-latest` の両方で成功することを確認する。
+1. **CI の確認**: 本家のブランチ へ push し、`.github/workflows/ci.yml` が `ubuntu-latest` と `windows-latest` の両方で成功することを確認する。
 2. **初回リリースの確認**: `git tag v0.1.0 && git push origin v0.1.0` を実行し、`.github/workflows/release.yml` が成功して GitHub Releases に `rikki_0.1.0_<os>_<arch>.tar.gz` / `.zip` と `checksums.txt` が公開されることを確認する。
 3. **`go install` と `version` の確認**:
    * `go install github.com/withnic/rikki/cmd/rikki@v0.1.0` を実行し、`rikki version` に `v0.1.0` が表示されることを確認する。
